@@ -122,7 +122,7 @@ def compose_label(qr_image, label_w, label_h, align="center"):
     The code is centred vertically; align is 'left', 'center' or 'right'.
     """
     if qr_image.width > label_w or qr_image.height > label_h:
-        raise QrTooLarge(f"QR code {qr_image.width}px does not fit a {label_w}x{label_h}px label")
+        raise QrTooLarge(f"Content {qr_image.width}x{qr_image.height}px does not fit a {label_w}x{label_h}px label")
     label = Image.new("L", (label_w, label_h), 255)
     y = (label_h - qr_image.height) // 2
     if align == "left":

@@ -53,3 +53,24 @@ def test_print_sends_rotated_image(monkeypatch):
     assert result.exit_code == 0, result.output
     # rotated: label height runs across the printhead; D110 density capped at 3
     assert sent == {"model": "d110", "density": 3, "size": (95, 319), "quantity": 2}
+
+
+def test_caption_below_preview(tmp_path):
+    out = tmp_path / "label.png"
+    result = run("-l", "30x15", "-t", URL, "-c", "example.com", "--preview", str(out))
+    assert result.exit_code == 0, result.output
+    assert "Caption below" in result.output
+    assert [r.text for r in zxingcpp.read_barcodes(Image.open(out))] == [URL]
+
+
+def test_caption_below_on_narrow_label_fails_with_hint():
+    result = run("-l", "40x12", "-t", URL, "-c", "Shelf B-3", "--preview", "x.png")
+    assert result.exit_code == 1
+    assert "caption-pos right" in result.output
+
+
+def test_caption_right_preview(tmp_path):
+    out = tmp_path / "label.png"
+    result = run("-l", "40x12", "-t", URL, "-c", "Полиця B-3", "--caption-pos", "right", "--preview", str(out))
+    assert result.exit_code == 0, result.output
+    assert [r.text for r in zxingcpp.read_barcodes(Image.open(out))] == [URL]

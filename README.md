@@ -75,6 +75,7 @@ Options:
 Commands:
   info
   print
+  qr
 ```
 #### Print Command
 ```shell
@@ -113,6 +114,46 @@ Options:
 ```shell
 python -m NiimPrintX.cli info -m d110
 ```
+
+#### QR Code Command
+
+Prints a QR code sized to the label. Modules are whole printer dots and the output is pure
+black and white, so codes stay sharp on thermal paper. The code gets the largest module size
+that fits the printable area; if the data is too long the command says so instead of printing.
+
+```shell
+Usage: python -m NiimPrintX.cli qr [OPTIONS]
+
+Options:
+  -m, --model [b1|b18|b21|d11|d11_h|d110]  Niimbot printer model  [default: d110]
+  -l, --label TEXT              Label size in mm, WIDTHxHEIGHT (e.g. 40x12)
+  -t, --text TEXT               Data to encode (text or URL)  [required]
+  --micro                       Micro QR (phone cameras usually cannot read it)
+  --ecc [L|M|Q|H]               Minimum error correction level  [default: L]
+  --module INTEGER RANGE        Module size in printer dots (default: largest that fits)
+  --quiet INTEGER RANGE         Quiet zone in modules  [default: 2]
+  --align [left|center|right]   Horizontal position  [default: center]
+  -c, --caption TEXT            Text printed with the code (one line)
+  --caption-pos [below|right]   Caption below the code or to its right  [default: below]
+  --caption-size FLOAT RANGE    Caption font size in mm  [default: 2.5]
+  --font TEXT                   TrueType font name or path for the caption
+  -d, --density INTEGER RANGE   Print density  [default: 3]
+  -n, --quantity INTEGER RANGE  Print quantity  [default: 1]
+  --preview FILE                Save the label as PNG and do not print
+```
+
+**Examples:**
+
+```shell
+# preview without a printer
+python -m NiimPrintX.cli qr -l 30x15 -t "https://example.com" --preview label.png
+# caption below the code
+python -m NiimPrintX.cli qr -l 30x15 -t "https://example.com" -c "example.com"
+# narrow 12 mm labels: put the caption to the right
+python -m NiimPrintX.cli qr -l 40x12 -t "https://example.com" -c "Shelf B-3" --caption-pos right --caption-size 4
+```
+
+On 12 mm labels only short data fits (about 25 characters for a regular QR code).
 
 ### Graphical User Interface (GUI)
 The GUI application allows users to design labels based on the label device and label size. Simply run the GUI application:

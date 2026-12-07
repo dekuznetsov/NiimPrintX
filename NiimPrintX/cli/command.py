@@ -6,7 +6,8 @@ from NiimPrintX.nimmy.printer import PrinterClient, InfoEnum
 from NiimPrintX.nimmy.logger_config import setup_logger, get_logger, logger_enable
 from NiimPrintX.nimmy.helper import print_info, print_error, print_success
 from NiimPrintX.nimmy import models
-from NiimPrintX.nimmy.qr import ERROR_LEVELS, QrError, compose_label, fit_qr, make_qr
+from NiimPrintX.nimmy.qr import ERROR_LEVELS, QrError
+from NiimPrintX.nimmy.label import CAPTION_POSITIONS, qr_label
 
 from devtools import debug
 
@@ -190,13 +191,19 @@ async def _info(model):
               help="Quiet zone (white border) in modules")
 @click.option("--align", type=click.Choice(["left", "center", "right"]), default="center", show_default=True,
               help="Horizontal position of the code on the label")
+@click.option("-c", "--caption", default=None, help="Text printed with the code (one line)")
+@click.option("--caption-pos", type=click.Choice(CAPTION_POSITIONS), default="below", show_default=True,
+              help="Caption below the code, or to its right (for narrow labels)")
+@click.option("--caption-size", type=click.FloatRange(1, 20), default=2.5, show_default=True,
+              help="Caption font size in mm; shrunk automatically if the text is too wide")
+@click.option("--font", default=None, help="TrueType font name or path for the caption (default: Arial or DejaVu Sans)")
 @click.option("-d", "--density", type=click.IntRange(1, 5), default=3, show_default=True, help="Print density")
 @click.option("-n", "--quantity", type=click.IntRange(1, 1000), default=1, show_default=True, help="Print quantity")
 @click.option("--preview", type=click.Path(dir_okay=False, writable=True), default=None,
               help="Save the label as PNG to this path and do not print")
-def qr_command(model, label_size, data, micro, ecc, module_px, min_module_px, quiet_zone, align, density,
-               quantity, preview):
-    """Print a QR code sized to the label."""
+def qr_command(model, label_size, data, micro, ecc, module_px, min_module_px, quiet_zone, align, caption,
+               caption_pos, caption_size, font, density, quantity, preview):
+    """Print a QR code sized to the label, optionally with a caption."""
     try:
         if label_size:
             width_mm, height_mm = models.parse_label_size(label_size)
@@ -205,26 +212,25 @@ def qr_command(model, label_size, data, micro, ecc, module_px, min_module_px, qu
         else:
             raise click.UsageError(f"No default label size for {model.upper()}, pass --label WIDTHxHEIGHT")
 
+        dpi = models.model_dpi(model)
         label_w, label_h, area_w, area_h = models.label_geometry(model, width_mm, height_mm)
-        max_px = min(area_w, area_h)
-        if module_px:
-            code = make_qr(data, micro=micro, error=ecc, module_px=module_px, quiet_zone=quiet_zone)
-            if code.size_px > max_px:
-                print_info(f"Warning: code is {code.size_px} dots, printable area is {max_px}")
-        else:
-            code = fit_qr(data, max_px, micro=micro, error=ecc, quiet_zone=quiet_zone,
-                          min_module_px=min_module_px)
-        label = compose_label(code.image, label_w, label_h, align=align)
+        label, code, caption_font = qr_label(
+            data, label_w, label_h, area_w, area_h,
+            caption=caption, caption_pos=caption_pos, caption_px=models.mm_to_px(caption_size, dpi),
+            font=font, align=align, micro=micro, error=ecc, quiet_zone=quiet_zone,
+            module_px=module_px, min_module_px=min_module_px,
+        )
     except (QrError, ValueError) as e:
         print_error(str(e))
         raise SystemExit(1)
 
-    dpi = models.model_dpi(model)
     print_info(
         f"QR {code.designator}: {code.modules}x{code.modules} modules, {code.module_px} dots/module "
-        f"({code.module_px * 25.4 / dpi:.2f} mm), {code.size_px} dots of {max_px} on a "
-        f"{width_mm:g}x{height_mm:g} mm label"
+        f"({code.module_px * 25.4 / dpi:.2f} mm), {code.size_px} dots, on a "
+        f"{width_mm:g}x{height_mm:g} mm label ({area_w}x{area_h} printable)"
     )
+    if caption_font:
+        print_info(f"Caption {caption_pos}: {caption_font.size}px ({caption_font.size * 25.4 / dpi:.1f} mm)")
 
     if preview:
         label.save(preview)
