@@ -298,7 +298,7 @@ class PrinterClient:
         return {"page": page, "progress1": progress1, "progress2": progress2}
 
     def __del__(self):
-        if self.transport.client.is_connected:
+        if self.transport.client and self.transport.client.is_connected:
             loop = asyncio.get_event_loop()
             if loop.is_running():
                 loop.create_task(self.disconnect())

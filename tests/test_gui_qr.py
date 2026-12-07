@@ -58,29 +58,7 @@ def test_build_bad_input_is_error_not_exception():
 
 # --- the real app -----------------------------------------------------------------------------
 
-@pytest.fixture(scope="module")
-def shared_app():
-    # One Tk interpreter per module: creating many in one process intermittently fails on Windows
-    # ("Can't find a usable init.tcl").
-    from NiimPrintX.ui.main import LabelPrinterApp
-    from NiimPrintX.ui.widget.TabbedIconGrid import TabbedIconGrid
-    with pytest.MonkeyPatch.context() as mp:
-        # The icon grid fills itself from a thread that needs a running mainloop; tests do not run one.
-        mp.setattr(TabbedIconGrid, "load_icons", lambda *a: None)
-        try:
-            application = LabelPrinterApp()
-        except tk.TclError as e:
-            if "display" in str(e).lower():
-                pytest.skip(f"no display: {e}")
-            raise
-        application.load_resources()
-        application.update()
-        yield application
-        application.async_loop.call_soon_threadsafe(application.async_loop.stop)
-        application.destroy()
-
-
-@pytest.fixture
+@pytest.fixture  # shared_app comes from conftest.py
 def app(shared_app):
     # fresh, empty label for every test
     shared_app.canvas_selector.label_size_option.current(0)

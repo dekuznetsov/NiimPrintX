@@ -16,26 +16,21 @@ class StatusBar:
         self.status_frame.pack(side=tk.BOTTOM, fill=tk.X)  # Place at the bottom and fill horizontally
 
         # Create a canvas for the green circle
-        circle_canvas = tk.Canvas(self.status_frame, width=20, height=20, bd=0, highlightthickness=0)
-        circle_canvas.create_oval(4, 4, 16, 16, fill='red')  # Draw the green circle
-        circle_canvas.pack(side=tk.RIGHT, padx=10, pady=5)  # Pack to the right with padding
+        self.circle_canvas = tk.Canvas(self.status_frame, width=20, height=20, bd=0, highlightthickness=0)
+        self.circle = self.circle_canvas.create_oval(4, 4, 16, 16, fill='red')
+        self.circle_canvas.pack(side=tk.RIGHT, padx=10, pady=5)  # Pack to the right with padding
 
         # Create a label for the status message
-        self.status_label = tk.Label(self.status_frame, text='Not connected', fg='red', font=('Arial', 10))
+        self.status_label = tk.Label(self.status_frame, text='Not Connected', fg='red', font=('Arial', 10))
         self.status_label.pack(side=tk.RIGHT, padx=5)  # Align to the right with padding
+
+    def set_status(self, text, color):
+        self.status_label.config(text=text, fg=color)
+        self.circle_canvas.itemconfig(self.circle, fill=color)  # recolour, not a new oval each time
 
     def update_status(self, connection=True):
         """Update the status message and circle color to indicate connection."""
-
         if connection:
-            text = "Connected"
-            color = "green"
+            self.set_status("Connected", "green")
         else:
-            text = "Not Connected"
-            color = "red"
-        # Update the status label text
-        self.status_label.config(text=f'{text}', fg=f'{color}')
-
-        # Update the circle canvas color to green
-        canvas = self.status_frame.winfo_children()[0]
-        canvas.create_oval(4, 4, 16, 16, fill=f'{color}')  # Change color to green
+            self.set_status("Not Connected", "red")
