@@ -155,7 +155,8 @@ class PrintOption:
 
     def mm_to_pixels(self, mm):
         inches = mm / 25.4
-        return int(inches * self.config.label_sizes[self.config.device]["print_dpi"])
+        # round, not int: int() truncated 1 mm at 203 dpi (7.99 dots) to 7
+        return round(inches * self.config.label_sizes[self.config.device]["print_dpi"])
 
     def export_to_png(self, output_filename=None, horizontal_offset=0.0, vertical_offset=0.0):
         width = self.config.canvas.winfo_reqwidth()
@@ -253,7 +254,7 @@ class PrintOption:
         offset_frame.grid(row=2, column=0, columnspan=4, padx=20, pady=10, sticky="ew")
 
         self.horizontal_offset = tk.DoubleVar()
-        self.horizontal_offset.set(0.0)
+        self.horizontal_offset.set(self.config.print_horizontal_offset_mm)
         tk.Label(offset_frame, text="Horizontal\nOffset").grid(row=0, column=0, padx=2, pady=5, sticky="e")
         horizontal_offset_dropdown = tk.Spinbox(offset_frame,
                                                 from_=-5,
@@ -268,7 +269,7 @@ class PrintOption:
 
         tk.Label(offset_frame, text="Vertical\nOffset").grid(row=0, column=2, padx=10, pady=5, sticky="e")
         self.vertical_offset = tk.DoubleVar()
-        self.vertical_offset.set(0.0)
+        self.vertical_offset.set(self.config.print_vertical_offset_mm)
         vertical_offset_dropdown = tk.Spinbox(offset_frame, from_=-5, to=5,
                                               textvariable=self.vertical_offset,
                                               increment=0.5, format="%.1f",
@@ -300,9 +301,17 @@ class PrintOption:
         offset_frame.grid_columnconfigure(1, weight=1)
         offset_frame.grid_columnconfigure(3, weight=1)
 
+        # the preview and the print use the offsets from the start, not only once one is changed
+        self.update_image_offset()
+
     def update_image_offset(self):
-        horizontal_offset = self.horizontal_offset.get()
-        vertical_offset = self.vertical_offset.get()
+        try:
+            horizontal_offset = self.horizontal_offset.get()
+            vertical_offset = self.vertical_offset.get()
+        except tk.TclError:
+            return  # half-typed value in a spinbox; keep the last valid preview
+        self.config.print_horizontal_offset_mm = horizontal_offset
+        self.config.print_vertical_offset_mm = vertical_offset
         debug(horizontal_offset, vertical_offset)
         self.print_image = self.export_to_png(output_filename=None,
                                               horizontal_offset=horizontal_offset,

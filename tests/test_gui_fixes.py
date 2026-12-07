@@ -142,3 +142,32 @@ def test_icon_grid_is_built_on_the_tk_thread(app, tmp_path):
     grid._poll_loaded()
     assert len(frame.winfo_children()) == 2
     grid.destroy()
+
+
+def first_ink_row(img):
+    px = img.convert("L").load()
+    return next(y for y in range(img.height) if any(px[x, y] < 128 for x in range(img.width)))
+
+
+def test_print_dialog_moves_content_down_1mm_by_default(app):
+    cfg = app.app_config
+    po = app.print_option
+    app.qr_tab.set_params({"data": URL, "micro": False, "error": "L", "quiet_zone": 2, "auto": True,
+                           "module_px": 2})
+    app.qr_tab.add_or_update()
+    unshifted = first_ink_row(po.export_to_png())
+    before = set(app.winfo_children())
+    try:
+        po.display_print()
+        assert po.vertical_offset.get() == -1.0 and po.horizontal_offset.get() == 0.0
+        assert first_ink_row(po.print_image) == unshifted + 8   # 1 mm at 203 dpi, already in the first preview
+
+        po.vertical_offset.set(-0.5)                            # a change is kept for the next print
+        po.update_image_offset()
+        assert first_ink_row(po.print_image) == unshifted + 4
+        assert cfg.print_vertical_offset_mm == -0.5
+    finally:
+        cfg.print_vertical_offset_mm = -1.0
+        for w in set(app.winfo_children()) - before:
+            w.destroy()
+        app.qr_tab.qr_op.delete_qr()

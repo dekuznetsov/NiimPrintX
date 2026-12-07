@@ -26,6 +26,10 @@ class AppConfig:
         self.frames = {}
         self.print_job = False
         self.printer_connected = False
+        # Print dialog offsets in mm, kept for the session. -1 mm vertical: printed from the GUI, the
+        # top of the label was slightly cut off (D110, 30x15 mm); this moves the content down 1 mm.
+        self.print_horizontal_offset_mm = 0.0
+        self.print_vertical_offset_mm = -1.0
         self.cache_dir = appdirs.user_cache_dir('NiimPrintX')
 
 
