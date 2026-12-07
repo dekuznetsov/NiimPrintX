@@ -1,0 +1,70 @@
+"""bleak >= 1.0 API: advertisement data comes from discover(return_adv=True), connect() returns None."""
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from NiimPrintX.nimmy import bluetooth
+from NiimPrintX.nimmy.exception import BLEException
+
+
+def dev(address, name):
+    return SimpleNamespace(address=address, name=name)  # BLEDevice has no .metadata in bleak 1.x
+
+
+def adv(uuids=(), rssi=-60, local_name=None):
+    return SimpleNamespace(service_uuids=list(uuids), rssi=rssi, local_name=local_name)
+
+
+def fake_discover(monkeypatch, entries):
+    async def discover(timeout=5.0, return_adv=False):
+        assert return_adv, "advertisement data is needed for service UUIDs"
+        return {d.address: (d, a) for d, a in entries}
+    monkeypatch.setattr(bluetooth.BleakScanner, "discover", discover)
+
+
+def test_finds_printer_by_name_prefix(monkeypatch):
+    fake_discover(monkeypatch, [
+        (dev("A8:80", "TY"), adv(["0000a201-0000-1000-8000-00805f9b34fb"], rssi=-40)),
+        (dev("11:07", "D110-G711042851"), adv(rssi=-50)),
+    ])
+    assert asyncio.run(bluetooth.find_device("d110")).address == "11:07"
+
+
+def test_prefers_entry_without_service_uuids(monkeypatch):
+    fake_discover(monkeypatch, [
+        (dev("AA", "D110-X"), adv(["1234"], rssi=-30)),
+        (dev("BB", "D110-X"), adv(rssi=-70)),
+    ])
+    assert asyncio.run(bluetooth.find_device("D110")).address == "BB"
+
+
+def test_uses_local_name_when_device_name_missing(monkeypatch):
+    fake_discover(monkeypatch, [(dev("CC", None), adv(local_name="B21-123"))])
+    assert asyncio.run(bluetooth.find_device("b21")).address == "CC"
+
+
+def test_not_found_raises(monkeypatch):
+    fake_discover(monkeypatch, [(dev("A8:80", "TY"), adv())])
+    with pytest.raises(BLEException, match="Failed to find device d110"):
+        asyncio.run(bluetooth.find_device("d110"))
+
+
+class FakeClient:
+    def __init__(self, address):
+        self.is_connected = False
+        self.connect_calls = 0
+
+    async def connect(self):
+        self.connect_calls += 1
+        self.is_connected = True
+        return None  # bleak >= 1.0
+
+
+def test_transport_connect_reports_success(monkeypatch):
+    monkeypatch.setattr(bluetooth, "BleakClient", FakeClient)
+    transport = bluetooth.BLETransport()
+    assert asyncio.run(transport.connect("11:07")) is True
+    # already connected: still True, and no second connect
+    assert asyncio.run(transport.connect("11:07")) is True
+    assert transport.client.connect_calls == 1

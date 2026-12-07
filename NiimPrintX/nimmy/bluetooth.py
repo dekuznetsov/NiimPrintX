@@ -7,12 +7,26 @@ from .logger_config import get_logger
 logger = get_logger()
 
 
-async def find_device(device_name_prefix=None):
-    devices = await BleakScanner.discover()
-    for device in devices:
-        if device.name and device.name.lower().startswith(device_name_prefix.lower())  and len(device.metadata['uuids'])==0:
-            return device
-    raise BLEException(f"Failed to find device {device_name_prefix}")
+async def find_device(device_name_prefix=None, timeout=5.0):
+    """Find a printer whose BLE name starts with the model name (e.g. "D110-...").
+
+    The printer advertises no service UUIDs; entries with the same name that do advertise some are
+    only used when nothing better is found. (bleak 1.x moved UUIDs from BLEDevice.metadata to the
+    advertisement data.)
+    """
+    prefix = device_name_prefix.lower()
+    found = await BleakScanner.discover(timeout=timeout, return_adv=True)
+    matches = []
+    for device, adv in found.values():
+        name = device.name or adv.local_name
+        if name and name.lower().startswith(prefix):
+            matches.append((device, adv))
+    if not matches:
+        raise BLEException(f"Failed to find device {device_name_prefix}: is the printer on and in range?")
+    matches.sort(key=lambda m: (len(m[1].service_uuids) != 0, -(m[1].rssi or -999)))
+    device, adv = matches[0]
+    logger.debug(f"Found {device.name or adv.local_name} at {device.address} (rssi {adv.rssi})")
+    return device
 
 
 async def scan_devices(device_name=None):
@@ -37,7 +51,8 @@ class BLETransport:
         # Automatically connect if address is provided during initialization
         if self.address:
             self.client = BleakClient(self.address)
-            if await self.client.connect():
+            await self.client.connect()  # bleak >= 1.0 returns None and raises on failure
+            if self.client.is_connected:
                 logger.info(f"Connected to {self.address}")
                 return self
             else:
@@ -50,11 +65,12 @@ class BLETransport:
             logger.info("Disconnected.")
 
     async def connect(self, address):
+        """Connect if needed; True when the client is connected afterwards."""
         if self.client is None:
             self.client = BleakClient(address)
         if not self.client.is_connected:
-            return await self.client.connect()
-        return False
+            await self.client.connect()  # bleak >= 1.0 returns None and raises on failure
+        return self.client.is_connected
 
     async def disconnect(self):
         if self.client and self.client.is_connected:

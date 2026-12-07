@@ -19,8 +19,7 @@ class PrinterOperation:
                 self.config.printer_connected = True
                 return True
         except Exception as e:
-            # debug(e)
-            messagebox.showerror("Error", f"Cannot connect to printer {model}.")
+            messagebox.showerror("Error", f"Cannot connect to printer {model}.\n\n{type(e).__name__}: {e}")
             return False
 
     async def printer_disconnect(self):
