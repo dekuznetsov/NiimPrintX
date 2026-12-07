@@ -5,11 +5,12 @@ from .CanvasOperation import CanvasOperation
 
 
 class CanvasSelector:
-    def __init__(self, parent, config, text_op, img_op):
+    def __init__(self, parent, config, text_op, img_op, qr_op=None, on_canvas_change=None):
         self.parent = parent
         self.config = config
         self.frame = ttk.Frame(parent)
-        self.canvas_op = CanvasOperation(config, text_op, img_op)
+        self.canvas_op = CanvasOperation(config, text_op, img_op, qr_op)
+        self.on_canvas_change = on_canvas_change
         self.create_widgets()
 
     def create_widgets(self):
@@ -67,9 +68,14 @@ class CanvasSelector:
         self.canvas_width = self.bounding_box_width + padding
         self.canvas_height = self.bounding_box_height + padding
 
-        # If a canvas exists, destroy it before creating a new one
+        # If a canvas exists, destroy it before creating a new one. Its items go with it, so drop
+        # their records too: stale ids would break export and saving.
         if hasattr(self.config, "canvas") and self.config.canvas is not None:
+            self.canvas_op.deselect_all()
             self.config.canvas.destroy()
+            self.config.text_items = {}
+            self.config.image_items = {}
+            self.config.qr_items = {}
 
         # Create a new canvas with updated dimensions
         self.config.canvas = tk.Canvas(
@@ -107,6 +113,8 @@ class CanvasSelector:
         )
 
         self.config.canvas.bind("<Button-1>", self.canvas_op.canvas_click_handler)
+        if self.on_canvas_change:
+            self.on_canvas_change()
 
     def mm_to_pixels(self, mm):
         inches = mm / 25.4

@@ -6,6 +6,7 @@ from tkinter import messagebox
 from .AppConfig import AppConfig
 from .widget.TextTab import TextTab
 from .widget.IconTab import IconTab
+from .widget.QrTab import QrTab
 from .widget.StatusBar import StatusBar
 from .widget.PrintOption import PrintOption
 
@@ -96,9 +97,11 @@ class LabelPrinterApp(tk.Tk):
         self.tab_control = ttk.Notebook(self)
         self.text_tab = TextTab(self.tab_control, self.app_config)
         self.icon_tab = IconTab(self.tab_control, self.app_config)
+        self.qr_tab = QrTab(self.tab_control, self.app_config)
 
         self.tab_control.add(self.text_tab.frame, text='Text')
         self.tab_control.add(self.icon_tab.frame, text='Icon')
+        self.tab_control.add(self.qr_tab.frame, text='QR Code')
         self.tab_control.pack(expand=1, fill='both', side=tk.TOP)
 
 
@@ -107,7 +110,9 @@ class LabelPrinterApp(tk.Tk):
 
         self.canvas_selector = CanvasSelector(self.app_config.frames["bottom_frame"], self.app_config,
                                               self.text_tab.get_text_operation(),
-                                              self.icon_tab.get_image_operation())
+                                              self.icon_tab.get_image_operation(),
+                                              self.qr_tab.get_qr_operation(),
+                                              on_canvas_change=self.qr_tab.refresh_status)
 
         self.print_option = PrintOption(self,self.app_config.frames["bottom_frame"], self.app_config)
 

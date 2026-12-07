@@ -147,6 +147,17 @@ class PrintOption:
                 ctx.set_source_surface(img_surface, coords[0], coords[1])
                 ctx.paint()
 
+        # Drawing QR codes: from the exact PIL image, at whole-pixel positions, so every module stays
+        # a whole number of printer dots
+        for qr_id, qr_props in self.config.qr_items.items():
+            x, y = self.config.canvas.coords(qr_id)
+            with io.BytesIO() as buffer:
+                qr_props["code"].image.convert("RGBA").save(buffer, format="PNG")
+                buffer.seek(0)
+                img_surface = cairo.ImageSurface.create_from_png(buffer)
+            ctx.set_source_surface(img_surface, round(x), round(y))
+            ctx.paint()
+
         # Drawing text items
         if self.config.text_items:
             for text_id, text_props in self.config.text_items.items():
@@ -242,9 +253,9 @@ class PrintOption:
         button_frame.grid(row=3, column=0, columnspan=4, padx=20, pady=10, sticky="ew")
 
         self.print_button = tk.Button(button_frame, text="Print",
-                                      command=lambda image=self.print_image, density=self.print_density.get(),
-                                                     quantity=self.print_copy.get(): self.print_label(image, density,
-                                                                                                      quantity))
+                                      command=lambda: self.print_label(self.print_image,
+                                                                       self.print_density.get(),
+                                                                       self.print_copy.get()))
         self.print_button.grid(row=0, column=0, padx=5, pady=10, sticky="ew")
 
         close_button = tk.Button(button_frame, text="Close", command=popup.destroy)

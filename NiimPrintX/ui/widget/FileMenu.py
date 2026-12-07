@@ -7,6 +7,8 @@ from tkinter import filedialog, font
 import pickle
 from PIL import Image, ImageTk
 
+from NiimPrintX.nimmy.qr import QrError, make_qr
+
 from devtools import debug
 class FileMenu:
     def __init__(self, root, parent, config):
@@ -32,7 +34,8 @@ class FileMenu:
             "device": self.config.device,
             "current_label_size": self.config.current_label_size,
             "text": {},
-            "image": {}
+            "image": {},
+            "qr": {}
         }
         if self.config.text_items:
             debug(self.config.text_items)
@@ -71,6 +74,13 @@ class FileMenu:
                 }
                 data['image'][str(image_id)] = item_data
 
+        # QR codes are stored as their settings and regenerated on load
+        for qr_id, properties in self.config.qr_items.items():
+            data['qr'][str(qr_id)] = {
+                "params": dict(properties["params"]),
+                "coords": self.config.canvas.coords(qr_id),
+            }
+
         file_path = filedialog.asksaveasfilename(defaultextension=".niim",
                                                  filetypes=[("NIIM files", "*.niim")])
         if file_path:
@@ -89,6 +99,7 @@ class FileMenu:
             self.root.canvas_selector.update_canvas_size()
             self.config.text_items = {}
             self.config.image_items = {}
+            self.config.qr_items = {}
 
             if data["text"]:
                 for text_id, item_data in data["text"].items():
@@ -97,6 +108,10 @@ class FileMenu:
             if data["image"]:
                 for image_id, item_data in data["image"].items():
                     self.load_image(item_data)
+
+            # files saved before QR support have no "qr" section
+            for item_data in data.get("qr", {}).values():
+                self.load_qr(item_data)
 
     def load_text(self, data):
         font_img_data = base64.b64decode(data["font_image"])
@@ -137,3 +152,15 @@ class FileMenu:
                                                                                                             img_id))
         self.config.canvas.tag_bind(image_id, "<Button1-Motion>",
                                     lambda e, img_id=image_id: self.root.icon_tab.image_op.move_image(e, img_id))
+
+    def load_qr(self, data):
+        qr_op = self.root.qr_tab.get_qr_operation()
+        # keep the saved module size so the layout matches what was saved
+        params = dict(data["params"], auto=False)
+        try:
+            code = make_qr(params["data"], micro=params["micro"], error=params["error"],
+                           module_px=params["module_px"], quiet_zone=params["quiet_zone"])
+        except QrError as e:
+            messagebox.showerror("QR code", f"Cannot restore QR code: {e}")
+            return
+        qr_op.create_item(dict(data["params"]), code, data["coords"][0], data["coords"][1])

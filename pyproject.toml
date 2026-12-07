@@ -18,10 +18,13 @@ pycairo = "^1.27.0"
 wand = "^0.6.13"
 appdirs = "^1.4.4"
 rich = "^13.7.1"
+segno = "^1.6.6"
 
 [tool.poetry.group.dev.dependencies]
 devtools = "^0.12.2"
 pyinstaller = "^6.6.0"
+pytest = "^9.0"
+zxing-cpp = "^3.2.1"
 
 [build-system]
 requires = ["poetry-core"]
