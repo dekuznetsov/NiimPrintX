@@ -3,6 +3,11 @@ import tkinter as tk
 
 import pytest
 
+from NiimPrintX.ui.widget.TabbedIconGrid import TabbedIconGrid
+
+# shared_app replaces load_icons for the session; tests of the real one use this
+REAL_LOAD_ICONS = TabbedIconGrid.load_icons
+
 
 @pytest.fixture(scope="session")
 def shared_app():

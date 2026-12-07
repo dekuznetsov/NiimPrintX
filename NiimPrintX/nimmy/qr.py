@@ -116,19 +116,22 @@ def fit_qr(data, max_px, *, micro=False, error="L", quiet_zone=2, min_module_px=
     )
 
 
-def compose_label(qr_image, label_w, label_h, align="center"):
-    """Place a QR image on a white landscape label (label_w x label_h dots).
+def compose_label(qr_image, label_w, label_h, align="center", margin_x=0):
+    """Place an image (a QR code, or a code with its caption) on a white landscape label.
 
-    The code is centred vertically; align is 'left', 'center' or 'right'.
+    The image is centred vertically; align is 'left', 'center' or 'right'. With left/right the side
+    margin matches the top/bottom one when there is room, but never goes below margin_x (the
+    unprintable edge) nor pushes the image off the label.
     """
-    if qr_image.width > label_w or qr_image.height > label_h:
+    if qr_image.width > label_w - 2 * margin_x or qr_image.height > label_h:
         raise QrTooLarge(f"Content {qr_image.width}x{qr_image.height}px does not fit a {label_w}x{label_h}px label")
     label = Image.new("L", (label_w, label_h), 255)
     y = (label_h - qr_image.height) // 2
+    lo, hi = margin_x, label_w - qr_image.width - margin_x
     if align == "left":
-        x = (label_h - qr_image.height) // 2  # same margin as top/bottom
+        x = min(max(y, lo), hi)
     elif align == "right":
-        x = label_w - qr_image.width - (label_h - qr_image.height) // 2
+        x = min(max(label_w - qr_image.width - y, lo), hi)
     elif align == "center":
         x = (label_w - qr_image.width) // 2
     else:

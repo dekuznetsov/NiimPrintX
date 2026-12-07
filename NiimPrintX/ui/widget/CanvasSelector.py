@@ -88,11 +88,15 @@ class CanvasSelector:
         x_center = self.canvas_width // 2
         y_center = self.canvas_height // 2
 
+        # x1 + width rather than centre ± width // 2, which lost a dot on odd sizes and made the GUI
+        # disagree with models.label_geometry (and so with the CLI) about what fits
+        label_x1 = x_center - self.bounding_box_width // 2
+        label_y1 = y_center - self.bounding_box_height // 2
         self.config.bounding_box = self.config.canvas.create_rectangle(
-            x_center - self.bounding_box_width // 2,
-            y_center - self.bounding_box_height // 2,
-            x_center + self.bounding_box_width // 2,
-            y_center + self.bounding_box_height // 2,
+            label_x1,
+            label_y1,
+            label_x1 + self.bounding_box_width,
+            label_y1 + self.bounding_box_height,
             outline="blue",
             width=1,
             # dash=(4, 4),
@@ -100,11 +104,13 @@ class CanvasSelector:
             tags="label_box"
         )
 
+        area_x1 = x_center - self.print_area_width // 2
+        area_y1 = y_center - self.print_area_height // 2
         self.config.print_area_box = self.config.canvas.create_rectangle(
-            x_center - self.print_area_width // 2,
-            y_center - self.print_area_height // 2,
-            x_center + self.print_area_width // 2,
-            y_center + self.print_area_height // 2,
+            area_x1,
+            area_y1,
+            area_x1 + self.print_area_width,
+            area_y1 + self.print_area_height,
             outline="red",
             width=1,
             dash=(4, 4),

@@ -10,6 +10,20 @@ from PIL import Image, ImageTk
 from NiimPrintX.nimmy.qr import QrError, make_qr
 
 from devtools import debug
+
+
+class PlainDataUnpickler(pickle.Unpickler):
+    """Loads .niim files without running code.
+
+    A .niim file holds only plain data (dicts, lists, strings, numbers), which pickle stores without
+    referring to any class. A plain pickle.load would import and call whatever a crafted file
+    names, so opening a label file received from someone could run arbitrary code.
+    """
+
+    def find_class(self, module, name):
+        raise pickle.UnpicklingError(f"refusing {module}.{name}: not a NiimPrintX label file")
+
+
 class FileMenu:
     def __init__(self, root, parent, config):
         self.root = root
@@ -90,8 +104,12 @@ class FileMenu:
     def load_from_file(self):
         file_path = filedialog.askopenfilename(filetypes=[("NIIM files", "*.niim")])
         if file_path:
-            with open(file_path, 'rb') as f:
-                data = pickle.load(f)
+            try:
+                with open(file_path, 'rb') as f:
+                    data = PlainDataUnpickler(f).load()
+            except (pickle.UnpicklingError, EOFError, OSError) as e:
+                messagebox.showerror("Open", f"Cannot open {file_path}:\n{e}")
+                return
 
             self.root.canvas_selector.selected_device.set(data["device"].upper())
             self.root.canvas_selector.selected_label_size.set(data["current_label_size"])

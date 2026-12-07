@@ -43,6 +43,10 @@ class RequestCodeEnum(enum.IntEnum):
 
 
 class PrinterClient:
+    # How long print_image waits for the printer to finish: base + per copy (seconds)
+    PRINT_TIMEOUT_S = 30
+    PRINT_TIMEOUT_PER_COPY_S = 5
+
     def __init__(self, device):
         self.char_uuid = None
         self.device = device
@@ -85,22 +89,34 @@ class PrinterClient:
             raise PrinterException("Cannot find bluetooth characteristics.")
 
     async def send_command(self, request_code, data, timeout=10):
+        """Send a command and return the printer's reply packet.
+
+        Raises PrinterException when the printer does not answer in time, and BLEException on
+        transport errors (both used to be logged and turned into a None reply, which callers then
+        failed on with "'NoneType' object has no attribute 'data'").
+        """
+        if not self.transport.client or not self.transport.client.is_connected:
+            await self.connect()
+        packet = NiimbotPacket(request_code, data)
+        name = RequestCodeEnum(request_code).name
+        self.notification_event.clear()
+        await self.transport.start_notification(self.char_uuid, self.notification_handler)
         try:
-            if not self.transport.client or not self.transport.client.is_connected:
-                await self.connect()
-            packet = NiimbotPacket(request_code, data)
-            await self.transport.start_notification(self.char_uuid, self.notification_handler)
             await self.transport.write(packet.to_bytes(), self.char_uuid)
-            logger.debug(f"Printer command sent - {RequestCodeEnum(request_code).name}")
-            await asyncio.wait_for(self.notification_event.wait(), timeout)  # Wait until the notification event is set
-            response = NiimbotPacket.from_bytes(self.notification_data)
-            await self.transport.stop_notification(self.char_uuid)
-            self.notification_event.clear()  # Reset the event for the next notification
-            return response
-        except asyncio.TimeoutError:
-            logger.error(f"Timeout occurred for request {RequestCodeEnum(request_code).name}")
-        except BLEException as e:
-            logger.error(f"An error occurred: {e}")
+            logger.debug(f"Printer command sent - {name}")
+            try:
+                await asyncio.wait_for(self.notification_event.wait(), timeout)
+            except asyncio.TimeoutError:
+                logger.error(f"Timeout occurred for request {name}")
+                raise PrinterException(f"No response from the printer to {name} within {timeout} s") from None
+            return NiimbotPacket.from_bytes(self.notification_data)
+        finally:
+            # always stop notifications, also after a timeout, or the next command cannot start them
+            self.notification_event.clear()
+            try:
+                await self.transport.stop_notification(self.char_uuid)
+            except BLEException:
+                pass  # link already gone
 
     async def write_raw(self, data):
         try:
@@ -140,13 +156,23 @@ class PrinterClient:
             # Adding a short delay or status check here can help manage buffer issues
             await asyncio.sleep(0.01)  # Adjust the delay as needed based on printer feedback
 
+        # Bounded waits: a printer that stops (e.g. out of labels) must not hang the app forever.
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.PRINT_TIMEOUT_S + self.PRINT_TIMEOUT_PER_COPY_S * quantity
         while not await self.end_page_print():
+            if loop.time() > deadline:
+                raise PrinterException("Printer did not accept the end of the page")
             await asyncio.sleep(0.05)
 
         while True:
             status = await self.get_print_status()
-            if status['page'] == quantity:
+            if status['page'] >= quantity:
                 break
+            if loop.time() > deadline:
+                raise PrinterException(
+                    f"Printer did not finish: {status['page']} of {quantity} printed. "
+                    f"Check the labels and the lid."
+                )
             await asyncio.sleep(0.1)
 
         await self.end_print()
@@ -155,14 +181,20 @@ class PrinterClient:
         # Convert the image to monochrome
         img = ImageOps.invert(image.convert("L")).convert("1")
 
+        # The image is inverted: 1 = burn a dot, so padding must be filled with 0 (white).
+        # fill=1 used to print a black bar for every positive offset.
+
         # Apply horizontal offset
         if horizontal_offset > 0:
-            img = ImageOps.expand(img, border=(horizontal_offset, 0, 0, 0), fill=1)
+            img = ImageOps.expand(img, border=(horizontal_offset, 0, 0, 0), fill=0)
         else:
             img = img.crop((-horizontal_offset, 0, img.width, img.height))
 
         # Add vertical padding for vertical offset
-        img = ImageOps.expand(img, border=(0, vertical_offset, 0, 0), fill=1)
+        if vertical_offset > 0:
+            img = ImageOps.expand(img, border=(0, vertical_offset, 0, 0), fill=0)
+        elif vertical_offset < 0:
+            img = img.crop((0, -vertical_offset, img.width, img.height))
 
         for y in range(img.height):
             line_data = [img.getpixel((x, y)) for x in range(img.width)]
@@ -298,9 +330,13 @@ class PrinterClient:
         return {"page": page, "progress1": progress1, "progress2": progress2}
 
     def __del__(self):
-        if self.transport.client and self.transport.client.is_connected:
-            loop = asyncio.get_event_loop()
-            if loop.is_running():
-                loop.create_task(self.disconnect())
-            else:
-                loop.run_until_complete(self.disconnect())
+        # Best effort only: a destructor cannot wait for async work. It used to call
+        # asyncio.get_event_loop(), which raises when garbage collection runs outside a loop.
+        transport = getattr(self, "transport", None)
+        client = getattr(transport, "client", None)
+        if client and client.is_connected:
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                return  # no loop to run the disconnect on; the OS closes the link with the process
+            loop.create_task(self.disconnect())

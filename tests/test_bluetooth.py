@@ -92,3 +92,25 @@ def test_other_model_alone_is_not_picked(monkeypatch):
     fake_discover(monkeypatch, [(dev("B", "B18-1"), adv())])
     with pytest.raises(BLEException):
         asyncio.run(bluetooth.find_device("b1"))
+
+
+def test_model_variant_is_found(monkeypatch):
+    # e.g. a D110_M advertising as "D110_M-XXXX" is still a D110 for this app
+    fake_discover(monkeypatch, [(dev("M", "D110_M-1234"), adv())])
+    assert asyncio.run(bluetooth.find_device("d110")).address == "M"
+
+
+def test_exact_model_preferred_over_variant(monkeypatch):
+    fake_discover(monkeypatch, [
+        (dev("VARIANT", "D110_M-1"), adv(rssi=-30)),
+        (dev("EXACT", "D110-2"), adv(rssi=-80)),
+    ])
+    assert asyncio.run(bluetooth.find_device("d110")).address == "EXACT"
+
+
+def test_known_model_is_not_a_variant(monkeypatch):
+    # d11_h is a model of its own (300 dpi): never chosen for a D11
+    fake_discover(monkeypatch, [(dev("H", "D11_H-1"), adv()), (dev("H2", "D11_H123"), adv())])
+    with pytest.raises(BLEException):
+        asyncio.run(bluetooth.find_device("d11"))
+    assert asyncio.run(bluetooth.find_device("d11_h")).address in ("H", "H2")

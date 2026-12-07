@@ -1,30 +1,40 @@
 import os
 import sys
 import platform
-from NiimPrintX.ui.main import LabelPrinterApp
 
-from NiimPrintX.ui.SplashScreen import SplashScreen
+
+def _prepend_path(name, entry):
+    """Put entry first in a path-list variable without leaving an empty element: an empty element
+    (e.g. "lib:" when the variable was unset) means the current directory, letting a library
+    planted there be loaded."""
+    old = os.environ.get(name)
+    os.environ[name] = entry + (os.pathsep + old if old else '')
 
 
 def load_libraries():
+    """Point Wand at the ImageMagick bundled in a PyInstaller build.
+
+    This must run before Wand is imported, and must change os.environ itself: it used to fill a
+    copy of the environment that nothing read, after the app (and so Wand) had been imported.
+    """
     if hasattr(sys, '_MEIPASS'):
         base_path = getattr(sys, '_MEIPASS', os.path.abspath("."))
         magick_path = os.path.join(base_path, 'imagemagick')
-        env = os.environ.copy()
+        os.environ['MAGICK_HOME'] = magick_path
 
         if platform.system() == "Linux" or platform.system() == "Darwin":
-            env['MAGICK_HOME'] = magick_path
-            env['PATH'] = os.path.join(magick_path, 'bin') + os.pathsep + env['PATH']
-            env['LD_LIBRARY_PATH'] = os.path.join(magick_path, 'lib') + os.pathsep + env.get(
-                'LD_LIBRARY_PATH', '')
-            env['MAGICK_CONFIGURE_PATH'] = os.path.join(magick_path, 'etc', 'ImageMagick-7')
-            os.environ['DYLD_LIBRARY_PATH'] = magick_path + ':' + os.environ.get('DYLD_LIBRARY_PATH', '')
+            _prepend_path('PATH', os.path.join(magick_path, 'bin'))
+            _prepend_path('LD_LIBRARY_PATH', os.path.join(magick_path, 'lib'))
+            os.environ['MAGICK_CONFIGURE_PATH'] = os.path.join(magick_path, 'etc', 'ImageMagick-7')
+            _prepend_path('DYLD_LIBRARY_PATH', magick_path)
         elif platform.system() == "Windows":
-            env['MAGICK_HOME'] = magick_path
-            env['PATH'] = magick_path + os.pathsep + env['PATH']
+            _prepend_path('PATH', magick_path)
 
 
 load_libraries()
+
+from NiimPrintX.ui.main import LabelPrinterApp  # noqa: E402  (after load_libraries: imports Wand)
+from NiimPrintX.ui.SplashScreen import SplashScreen  # noqa: E402
 
 
 def resource_path(relative_path):

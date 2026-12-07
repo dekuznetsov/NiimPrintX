@@ -15,6 +15,7 @@ class PrinterOperation:
         self.config = config
         self.printer = None
         self.lock = asyncio.Lock()
+        self._missed_heartbeats = 0
 
     @property
     def connected(self):
@@ -62,12 +63,15 @@ class PrinterOperation:
             try:
                 if self.printer:
                     await self.printer.disconnect()
-                return True, None
+                result = True, None
             except Exception as e:
-                return False, f"{type(e).__name__}: {e}"
-            finally:
+                result = False, f"Cannot disconnect.\n\n{type(e).__name__}: {e}"
+            # Keep the printer while its link is still up: dropping the handle would leave the
+            # (single-central) printer taken with nothing left to close it.
+            if not self.connected:
                 self.printer = None
-                self.config.printer_connected = False
+            self.config.printer_connected = self.connected
+            return result
 
     async def print(self, image, density, quantity):
         async with self.lock:
@@ -80,15 +84,23 @@ class PrinterOperation:
             except Exception as e:
                 return False, f"Print failed.\n\n{type(e).__name__}: {e}"
 
+    # A printer busy finishing a job can miss a heartbeat; only this many misses in a row drop it.
+    HEARTBEAT_MISSES_TO_DROP = 2
+
     async def heartbeat(self):
-        """(ok, data); None when skipped because another operation is running."""
+        """(ok, data); None when skipped (another operation is running, or a first missed reply)."""
         if self.lock.locked():
             return None
         async with self.lock:
             if not self.printer:
                 return False, {}
             try:
-                return True, await self.printer.heartbeat()
+                data = await self.printer.heartbeat()
             except Exception:
+                self._missed_heartbeats += 1
+                if self.connected and self._missed_heartbeats < self.HEARTBEAT_MISSES_TO_DROP:
+                    return None
                 await self._drop()
                 return False, {}
+            self._missed_heartbeats = 0
+            return True, data

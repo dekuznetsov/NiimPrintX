@@ -149,3 +149,38 @@ def test_caption_right_fixed_module_does_not_shrink():
     with pytest.raises(QrTooLarge):
         qr_label(URL, *geometry((30, 15)), caption="x" * 40, caption_pos="right",
                  caption_px=MIN_CAPTION_PX, module_px=3)
+
+
+# --- regressions from the full code review ------------------------------------------------------
+
+@pytest.mark.parametrize("align", ["left", "right"])
+def test_wide_block_is_not_cut_off_at_label_edge(align):
+    """Reproduced in review: a 298px wide block on a 319px label went to x=-5 (right) or past the
+    edge (left), and PIL silently cropped the caption."""
+    label_w, label_h, area_w, area_h = geometry((40, 12))
+    caption = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123"
+    label, code, font = qr_label("hi", label_w, label_h, area_w, area_h, caption=caption,
+                                 caption_pos="right", caption_px=32, module_px=1, align=align)
+    margin = (label_w - area_w) // 2
+    px = label.load()
+    ink_cols = [x for x in range(label_w) if any(px[x, y] == 0 for y in range(label_h))]
+    assert ink_cols[0] >= margin and ink_cols[-1] < label_w - margin
+    block_w = code.size_px + code.module_px + render_text(caption, font).width
+    assert ink_cols[-1] - ink_cols[0] + 1 <= block_w
+
+
+def test_left_align_keeps_square_margin_when_there_is_room():
+    label_w, label_h, area_w, area_h = geometry((40, 12))
+    label, code, _ = qr_label(URL, label_w, label_h, area_w, area_h, align="left")
+    rows = ink_rows(label)
+    px = label.load()
+    first_col = next(x for x in range(label_w) if any(px[x, y] == 0 for y in range(label_h)))
+    assert first_col == rows[0]  # same distance from the left as from the top
+
+
+def test_render_text_keeps_overhanging_glyphs():
+    font = load_font(40)
+    for text in ("jump", "fj", "Wolf"):
+        img = render_text(text, font)
+        left, _, right, _ = font.getbbox(text, anchor="la")
+        assert img.width >= right - min(0, left)

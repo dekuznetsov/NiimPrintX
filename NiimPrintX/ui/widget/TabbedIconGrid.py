@@ -1,5 +1,6 @@
 import os
 import math
+import queue
 import tkinter as tk
 from tkinter import ttk
 from PIL import Image, ImageTk
@@ -15,6 +16,8 @@ class TabbedIconGrid(tk.Frame):
         self.columns = columns
         self.on_icon_selected = on_icon_selected
         self.icon_cache = {}  # Store loaded icons to avoid redundant processing
+        self._loaded = queue.Queue()  # (frame, subfolder, PIL images) read by worker threads
+        self.after(100, self._poll_loaded)
 
         self.notebook = ttk.Notebook(self)
         self.create_tabs()
@@ -80,7 +83,7 @@ class TabbedIconGrid(tk.Frame):
         # h_scrollbar.grid(row=1, column=0, sticky="ew")
 
         # Asynchronous loading of icons
-        threading.Thread(target=self.load_icons, args=(scrollable_frame, folder, subfolder_name)).start()
+        threading.Thread(target=self.load_icons, args=(scrollable_frame, folder, subfolder_name), daemon=True).start()
         canvas.after(200, lambda: canvas.configure(scrollregion=canvas.bbox("all")))
 
         # parent.grid_rowconfigure(0, weight=1)  # Allow the first row to expand
@@ -89,14 +92,32 @@ class TabbedIconGrid(tk.Frame):
         return canvas
 
     def load_icons(self, frame, folder, subfolder_name):
-        """Load icons asynchronously."""
+        """Read the icon files on a worker thread; the grid is built on the Tk thread.
+
+        Tk is not thread-safe: creating PhotoImages and Labels here used to work only by luck
+        (and fails outright without a running mainloop).
+        """
         icon_folder = f"{folder}/50x50"
-        icons = []
+        images = []
         for filename in os.listdir(icon_folder):
             if filename.lower().endswith(('.png', '.jpg', '.jpeg')):
-                image_path = os.path.join(icon_folder, filename)
-                photo = ImageTk.PhotoImage(Image.open(image_path))
-                icons.append((filename, photo, subfolder_name))
+                with Image.open(os.path.join(icon_folder, filename)) as img:
+                    img.load()
+                    images.append((filename, img.copy()))
+        self._loaded.put((frame, subfolder_name, images))
+
+    def _poll_loaded(self):
+        """On the Tk thread: build grids for icon sets the worker threads have finished reading."""
+        while True:
+            try:
+                frame, subfolder_name, images = self._loaded.get_nowait()
+            except queue.Empty:
+                break
+            self.build_icon_grid(frame, subfolder_name, images)
+        self.after(100, self._poll_loaded)
+
+    def build_icon_grid(self, frame, subfolder_name, images):
+        icons = [(filename, ImageTk.PhotoImage(img), subfolder_name) for filename, img in images]
 
         # Create the grid with the loaded icons
         grid_rows = math.ceil(len(icons) / self.columns)

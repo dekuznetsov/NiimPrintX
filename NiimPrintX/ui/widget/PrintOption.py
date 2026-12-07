@@ -119,7 +119,8 @@ class PrintOption:
     def _on_disconnect_done(self, result):
         ok, error = result
         if self.state != "printing":
-            self._set_state("disconnected")
+            # a failed disconnect may leave the link up: show what is true, so it can be retried
+            self._set_state("connected" if self.print_op.connected else "disconnected")
         if error:
             messagebox.showerror("Error", error)
 
@@ -178,40 +179,25 @@ class PrintOption:
         ctx.set_source_rgb(1, 1, 1)  # White background
         ctx.paint()
 
-        # Drawing images (if any)
-        if self.config.image_items:
-            for img_id, img_props in self.config.image_items.items():
-                coords = self.config.canvas.coords(img_id)
-                resized_image = ImageTk.getimage(img_props["image"])
-                with io.BytesIO() as buffer:
-                    resized_image.save(buffer, format="PNG")
-                    buffer.seek(0)
-                    img_surface = cairo.ImageSurface.create_from_png(buffer)
-                ctx.set_source_surface(img_surface, coords[0], coords[1])
-                ctx.paint()
-
-        # Drawing QR codes: from the exact PIL image, at whole-pixel positions, so every module stays
-        # a whole number of printer dots
-        for qr_id, qr_props in self.config.qr_items.items():
-            x, y = self.config.canvas.coords(qr_id)
+        # Draw items bottom to top in the canvas stacking order, so the label prints the way it looks
+        # (it used to paint all images, then all QR codes, then all text).
+        for item_id in self.config.canvas.find_all():
+            if item_id in self.config.qr_items:
+                # the exact PIL image, at whole-pixel positions: every module stays whole printer dots
+                pil_image = self.config.qr_items[item_id]["code"].image.convert("RGBA")
+            elif item_id in self.config.image_items:
+                pil_image = ImageTk.getimage(self.config.image_items[item_id]["image"])
+            elif item_id in self.config.text_items:
+                pil_image = ImageTk.getimage(self.config.text_items[item_id]["font_image"])
+            else:
+                continue  # label outline, selection boxes, handles
+            x, y = self.config.canvas.coords(item_id)
             with io.BytesIO() as buffer:
-                qr_props["code"].image.convert("RGBA").save(buffer, format="PNG")
+                pil_image.save(buffer, format="PNG")
                 buffer.seek(0)
                 img_surface = cairo.ImageSurface.create_from_png(buffer)
             ctx.set_source_surface(img_surface, round(x), round(y))
             ctx.paint()
-
-        # Drawing text items
-        if self.config.text_items:
-            for text_id, text_props in self.config.text_items.items():
-                coords = self.config.canvas.coords(text_id)
-                resized_image = ImageTk.getimage(text_props["font_image"])
-                with io.BytesIO() as buffer:
-                    resized_image.save(buffer, format="PNG")
-                    buffer.seek(0)
-                    img_surface = cairo.ImageSurface.create_from_png(buffer)
-                ctx.set_source_surface(img_surface, coords[0], coords[1])
-                ctx.paint()
 
         # Create a cropped surface to save
         cropped_surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, int(bbox_width), int(bbox_height))

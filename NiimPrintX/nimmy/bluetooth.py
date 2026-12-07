@@ -3,6 +3,7 @@ from bleak import BleakClient, BleakScanner
 
 from .exception import BLEException
 from .logger_config import get_logger
+from .models import PRINTHEAD_PX
 
 logger = get_logger()
 
@@ -19,16 +20,38 @@ async def find_device(device_name_prefix=None, timeout=5.0):
     matches = []
     for device, adv in found.values():
         name = (device.name or adv.local_name or "").lower()
-        # Names are "<MODEL>-<serial>": the model must match exactly, so "d11" never picks a
-        # D110 and "b1" never a B18. A name without "-" is matched by prefix.
-        if name.split("-")[0] == prefix if "-" in name else name.startswith(prefix):
-            matches.append((device, adv))
+        exact = _model_match(name, prefix)
+        if exact is not None:
+            matches.append((device, adv, exact))
     if not matches:
         raise BLEException(f"Failed to find device {device_name_prefix}: is the printer on and in range?")
-    matches.sort(key=lambda m: (len(m[1].service_uuids) != 0, -(m[1].rssi or -999)))
-    device, adv = matches[0]
+    matches.sort(key=lambda m: (not m[2], len(m[1].service_uuids) != 0, -(m[1].rssi or -999)))
+    device, adv, _ = matches[0]
     logger.debug(f"Found {device.name or adv.local_name} at {device.address} (rssi {adv.rssi})")
     return device
+
+
+def _model_match(name, prefix):
+    """True for an exact model, False for a variant of it, None for no match.
+
+    Names are "<MODEL>-<serial>". The model must match exactly, so "d11" never picks a D110 and
+    "b1" never a B18. A "<MODEL>_<variant>" (e.g. "d110_m") counts as a variant, unless it is a
+    model of its own (d11_h is not a D11). A name without "-" is matched by prefix.
+    """
+    if not name:
+        return None
+    if "-" not in name:
+        if not name.startswith(prefix):
+            return None
+        # "d110xxxx" is not a D11, nor "d11_h123": a longer known model owns that name
+        longer = [m for m in PRINTHEAD_PX if m != prefix and m.startswith(prefix) and name.startswith(m)]
+        return None if longer else True
+    token = name.split("-")[0]
+    if token == prefix:
+        return True
+    if token.startswith(prefix + "_") and token not in PRINTHEAD_PX:
+        return False
+    return None
 
 
 async def scan_devices(device_name=None):

@@ -30,13 +30,24 @@ def text_height(font):
     return ascent + descent
 
 
+def _text_extent(text, font):
+    """(x of the leftmost ink or 0, total width): covers glyphs that overhang their advance box."""
+    left, _, right, _ = font.getbbox(text, anchor="la")
+    x0 = min(0, left)
+    return x0, max(1, max(int(round(font.getlength(text))), right) - x0)
+
+
+def text_width(text, font):
+    return _text_extent(text, font)[1]
+
+
 def render_text(text, font):
     """Render one line of text as a pure black-and-white 'L' image, full line height."""
-    width = max(1, int(round(font.getlength(text))))
+    x0, width = _text_extent(text, font)
     img = Image.new("L", (width, text_height(font)), 255)
     draw = ImageDraw.Draw(img)
     draw.fontmode = "1"  # no anti-aliasing: no grey pixels to dither
-    draw.text((0, 0), text, font=font, fill=0, anchor="la")
+    draw.text((-x0, 0), text, font=font, fill=0, anchor="la")
     return img
 
 
@@ -52,7 +63,7 @@ def fit_text(text, size_px, max_width, font=None, max_height=None):
     size = size_px
     while size >= MIN_CAPTION_PX:
         f = load_font(size, font)
-        if f.getlength(text) <= max_width and (max_height is None or text_height(f) <= max_height):
+        if text_width(text, f) <= max_width and (max_height is None or text_height(f) <= max_height):
             return f
         size -= 1
     raise QrTooLarge(f"Caption {text!r} does not fit {max_width} dots even at {MIN_CAPTION_PX}px text")
@@ -69,6 +80,7 @@ def qr_label(data, label_w, label_h, area_w, area_h, *, caption=None, caption_po
     if caption_pos not in CAPTION_POSITIONS:
         raise QrError(f"Caption position must be one of {', '.join(CAPTION_POSITIONS)}, got {caption_pos!r}")
     caption = caption or None
+    margin_x = (label_w - area_w) // 2  # unprintable band at each end of the label
     qr_kw = dict(micro=micro, error=error, quiet_zone=quiet_zone)
 
     def make_code(max_px):
@@ -82,7 +94,7 @@ def qr_label(data, label_w, label_h, area_w, area_h, *, caption=None, caption_po
 
     if caption is None:
         code = make_code(min(area_w, area_h))
-        return compose_label(code.image, label_w, label_h, align=align), code, None
+        return compose_label(code.image, label_w, label_h, align=align, margin_x=margin_x), code, None
 
     if caption_pos == "below":
         f = fit_text(caption, caption_px, area_w, font)
@@ -115,4 +127,4 @@ def qr_label(data, label_w, label_h, area_w, area_h, *, caption=None, caption_po
         block.paste(code.image, (0, (block.height - code.size_px) // 2))
         block.paste(text, (code.size_px + gap, (block.height - text.height) // 2))
 
-    return compose_label(block, label_w, label_h, align=align), code, f
+    return compose_label(block, label_w, label_h, align=align, margin_x=margin_x), code, f
