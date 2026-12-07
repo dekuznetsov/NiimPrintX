@@ -40,14 +40,19 @@ def render_text(text, font):
     return img
 
 
-def fit_text(text, size_px, max_width, font=None):
-    """Load the font at size_px, shrinking it until the text fits max_width. Returns the font."""
+def fit_text(text, size_px, max_width, font=None, max_height=None):
+    """Load the font at size_px, shrinking it until the text fits max_width (and max_height).
+
+    Returns the font.
+    """
     if "\n" in text:
         raise QrError("Caption must be a single line")
+    if size_px < MIN_CAPTION_PX:
+        raise QrError(f"Caption size {size_px}px is too small: text under {MIN_CAPTION_PX}px is not legible")
     size = size_px
     while size >= MIN_CAPTION_PX:
         f = load_font(size, font)
-        if f.getlength(text) <= max_width:
+        if f.getlength(text) <= max_width and (max_height is None or text_height(f) <= max_height):
             return f
         size -= 1
     raise QrTooLarge(f"Caption {text!r} does not fit {max_width} dots even at {MIN_CAPTION_PX}px text")
@@ -92,9 +97,19 @@ def qr_label(data, label_w, label_h, area_w, area_h, *, caption=None, caption_po
         block.paste(code.image, ((block.width - code.size_px) // 2, 0))
         block.paste(text, ((block.width - text.width) // 2, code.size_px))
     else:
-        code = make_code(min(area_w, area_h))
-        gap = code.module_px  # a little air between the quiet zone and the text
-        f = fit_text(caption, caption_px, area_w - code.size_px - gap, font)
+        # Start with the largest code; if the caption does not fit beside it, give up one module
+        # at a time (only when sizing automatically).
+        max_px = min(area_w, area_h)
+        while True:
+            code = make_code(max_px)
+            gap = code.module_px  # a little air between the quiet zone and the text
+            try:
+                f = fit_text(caption, caption_px, area_w - code.size_px - gap, font, max_height=area_h)
+                break
+            except QrTooLarge:
+                if module_px or code.module_px <= max(min_module_px, 1):
+                    raise
+                max_px = code.size_px - 1
         text = render_text(caption, f)
         block = Image.new("L", (code.size_px + gap + text.width, max(code.size_px, text.height)), 255)
         block.paste(code.image, (0, (block.height - code.size_px) // 2))

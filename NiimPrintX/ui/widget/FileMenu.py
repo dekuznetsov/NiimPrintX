@@ -155,12 +155,13 @@ class FileMenu:
 
     def load_qr(self, data):
         qr_op = self.root.qr_tab.get_qr_operation()
-        # keep the saved module size so the layout matches what was saved
-        params = dict(data["params"], auto=False)
+        # rebuild at the saved module size so the layout matches what was saved; the saved
+        # "Fit to label" choice is kept and applies again on the next Update
+        params = dict(data["params"])
         try:
             code = make_qr(params["data"], micro=params["micro"], error=params["error"],
                            module_px=params["module_px"], quiet_zone=params["quiet_zone"])
         except QrError as e:
             messagebox.showerror("QR code", f"Cannot restore QR code: {e}")
             return
-        qr_op.create_item(dict(data["params"]), code, data["coords"][0], data["coords"][1])
+        qr_op.create_item(params, code, data["coords"][0], data["coords"][1])

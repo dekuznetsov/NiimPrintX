@@ -18,8 +18,10 @@ async def find_device(device_name_prefix=None, timeout=5.0):
     found = await BleakScanner.discover(timeout=timeout, return_adv=True)
     matches = []
     for device, adv in found.values():
-        name = device.name or adv.local_name
-        if name and name.lower().startswith(prefix):
+        name = (device.name or adv.local_name or "").lower()
+        # Names are "<MODEL>-<serial>": the model must match exactly, so "d11" never picks a
+        # D110 and "b1" never a B18. A name without "-" is matched by prefix.
+        if name.split("-")[0] == prefix if "-" in name else name.startswith(prefix):
             matches.append((device, adv))
     if not matches:
         raise BLEException(f"Failed to find device {device_name_prefix}: is the printer on and in range?")

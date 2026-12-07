@@ -68,3 +68,27 @@ def test_transport_connect_reports_success(monkeypatch):
     # already connected: still True, and no second connect
     assert asyncio.run(transport.connect("11:07")) is True
     assert transport.client.connect_calls == 1
+
+
+def test_exact_model_beats_longer_model_with_same_prefix(monkeypatch):
+    fake_discover(monkeypatch, [
+        (dev("NEAR", "D110-1234"), adv(rssi=-30)),
+        (dev("FAR", "D11-5678"), adv(rssi=-80)),
+    ])
+    assert asyncio.run(bluetooth.find_device("d11")).address == "FAR"
+    assert asyncio.run(bluetooth.find_device("d110")).address == "NEAR"
+
+
+def test_prefix_match_when_no_exact_model(monkeypatch):
+    fake_discover(monkeypatch, [(dev("X", "D11_H123"), adv())])
+    assert asyncio.run(bluetooth.find_device("d11_h")).address == "X"
+
+
+def test_other_model_alone_is_not_picked(monkeypatch):
+    # only a D110 nearby: asking for a D11 must not print on it (different DPI and geometry)
+    fake_discover(monkeypatch, [(dev("NEAR", "D110-1234"), adv(rssi=-30))])
+    with pytest.raises(BLEException):
+        asyncio.run(bluetooth.find_device("d11"))
+    fake_discover(monkeypatch, [(dev("B", "B18-1"), adv())])
+    with pytest.raises(BLEException):
+        asyncio.run(bluetooth.find_device("b1"))

@@ -111,13 +111,15 @@ class PrintOption:
 
     def _on_connect_done(self, result):
         ok, error = result
-        self._set_state("connected" if ok else "disconnected")
+        if self.state != "printing":  # a print started meanwhile sets the state when it ends
+            self._set_state("connected" if ok else "disconnected")
         if error:
             messagebox.showerror("Error", error)
 
     def _on_disconnect_done(self, result):
         ok, error = result
-        self._set_state("disconnected")
+        if self.state != "printing":
+            self._set_state("disconnected")
         if error:
             messagebox.showerror("Error", error)
 

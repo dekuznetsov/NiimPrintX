@@ -175,3 +175,21 @@ def test_results_reach_tk_on_the_main_thread(ui):
     finally:
         del po._set_state
     assert threads and all(t is threading.main_thread() for t in threads)
+
+
+def test_connect_finishing_during_print_leaves_print_in_charge(ui):
+    app, po, fake, errors = ui
+    fake.gate("connect")
+    po.connect_button.invoke()
+    po.print_button = FakePopupButton()
+    fake.gate("print")
+    po.print_label(Image.new("L", (240, 95), 255), 3, 1)
+    release(app, fake, "connect")
+    pump(app, lambda: fake.connected)       # connect has finished...
+    for _ in range(10):                      # ...and its result has reached the UI
+        app.update()
+        time.sleep(0.02)
+    assert view(app, po) == ("Disconnect", "disabled", "Printing…")
+    release(app, fake, "print")
+    pump(app, lambda: po.state == "connected")
+    assert view(app, po) == ("Disconnect", "normal", "Connected")

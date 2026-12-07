@@ -101,12 +101,17 @@ def print_command(model, density, rotate, image, quantity, vertical_offset, hori
             # PIL library rotates counterclockwise, so we need to multiply by -1
             image = image.rotate(-int(rotate), expand=True)
         assert image.width <= max_width_px, f"Image width too big for {model.upper()}"
-        asyncio.run(_print(model, density, image, quantity, vertical_offset, horizontal_offset))
+        ok = asyncio.run(_print(model, density, image, quantity, vertical_offset, horizontal_offset))
     except Exception as e:
         logger.info(f"{e}")
+        print_error(str(e))  # the log handlers are off without -v
+        ok = False
+    if not ok:
+        raise SystemExit(1)
 
 
 async def _print(model, density, image, quantity, vertical_offset, horizontal_offset):
+    """Print and disconnect; True on success."""
     printer = None
     try:
         print_info("Starting print job")
@@ -118,11 +123,16 @@ async def _print(model, density, image, quantity, vertical_offset, horizontal_of
                                   horizontal_offset=horizontal_offset)
         print_success("Print job completed")
         await printer.disconnect()
+        return True
     except Exception as e:
         logger.debug(f"{e}")
         print_error(f"Print failed: {e}")
         if printer:
-            await printer.disconnect()
+            try:
+                await printer.disconnect()
+            except Exception as cleanup_error:
+                logger.debug(f"Disconnect after failure: {cleanup_error}")
+        return False
 
 
 @niimbot_cli.command("info")
@@ -245,7 +255,8 @@ def qr_command(model, label_size, data, micro, ecc, module_px, min_module_px, qu
         raise SystemExit(1)
     if model in models.MAX_DENSITY_3 and density > 3:
         density = 3
-    asyncio.run(_print(model, density, image, quantity, 0, 0))
+    if not asyncio.run(_print(model, density, image, quantity, 0, 0)):
+        raise SystemExit(1)
 
 
 cli = click.CommandCollection(sources=[niimbot_cli])

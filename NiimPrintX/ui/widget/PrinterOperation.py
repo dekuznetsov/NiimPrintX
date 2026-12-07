@@ -24,13 +24,22 @@ class PrinterOperation:
     async def _connect(self, model):
         if self.connected:
             return True, None
+        printer = None
         try:
             device = await find_device(model)
             printer = PrinterClient(device)
-            if not await printer.connect():
-                return False, f"Cannot connect to printer {model}."
+            error = None if await printer.connect() else f"Cannot connect to printer {model}."
         except Exception as e:
-            return False, f"Cannot connect to printer {model}.\n\n{type(e).__name__}: {e}"
+            error = f"Cannot connect to printer {model}.\n\n{type(e).__name__}: {e}"
+        if error:
+            # BLE may be up even though setup failed (e.g. no characteristic found); the printer
+            # accepts one central only, so close it or the next attempt cannot connect
+            if printer:
+                try:
+                    await printer.disconnect()
+                except Exception:
+                    pass
+            return False, error
         self.printer = printer  # only once it is really connected
         self.config.printer_connected = True
         return True, None

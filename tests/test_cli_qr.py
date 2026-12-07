@@ -3,6 +3,7 @@ from click.testing import CliRunner
 from PIL import Image
 
 from NiimPrintX.cli import command
+from NiimPrintX.nimmy.exception import BLEException
 
 URL = "https://example.com/abc"
 
@@ -47,6 +48,7 @@ def test_print_sends_rotated_image(monkeypatch):
 
     async def fake_print(model, density, image, quantity, vo, ho):
         sent.update(model=model, density=density, size=image.size, quantity=quantity)
+        return True
 
     monkeypatch.setattr(command, "_print", fake_print)
     result = run("-m", "d110", "-l", "40x12", "-t", URL, "-d", "5", "-n", "2")
@@ -74,3 +76,32 @@ def test_caption_right_preview(tmp_path):
     result = run("-l", "40x12", "-t", URL, "-c", "Полиця B-3", "--caption-pos", "right", "--preview", str(out))
     assert result.exit_code == 0, result.output
     assert [r.text for r in zxingcpp.read_barcodes(Image.open(out))] == [URL]
+
+
+def test_failed_print_exits_non_zero(monkeypatch):
+    async def no_printer(model):
+        raise BLEException("Failed to find device d110")
+
+    monkeypatch.setattr(command, "find_device", no_printer)
+    result = run("-l", "30x15", "-t", URL)
+    assert result.exit_code == 1
+    assert "Print failed" in result.output
+
+
+def test_print_command_failure_exits_non_zero(tmp_path, monkeypatch):
+    async def no_printer(model):
+        raise BLEException("Failed to find device d110")
+
+    monkeypatch.setattr(command, "find_device", no_printer)
+    img = tmp_path / "x.png"
+    Image.new("L", (240, 95), 255).save(img)
+    result = CliRunner().invoke(command.niimbot_cli, ["print", "-i", str(img)], obj={})
+    assert result.exit_code == 1
+
+
+def test_print_command_reports_too_wide_image(tmp_path):
+    img = tmp_path / "wide.png"
+    Image.new("L", (400, 95), 255).save(img)
+    result = CliRunner().invoke(command.niimbot_cli, ["print", "-m", "d110", "-i", str(img)], obj={})
+    assert result.exit_code == 1
+    assert "too big" in result.output
